@@ -1,41 +1,36 @@
 # ORCA assistant
 
-A junior colleague for ORCA: RAG over the manual (its copy of the book),
-an agent that writes and runs inputs (its hands), and a fine-tuned model
-(its trained habits). Built in four stages, each usable on its own.
+A local assistant for the ORCA quantum chemistry package: it answers questions
+from the manual, writes input files from a plain-language request, and runs them.
+Everything runs on your machine (Ollama), no API keys.
 
-Plan and checklist: [PLAN.md](PLAN.md)
+## What it can do today
 
-<!-- progress:start -->
-**Overall** `██████████░░░░░░░░░░░░░░░░░░░░` 21/66
+- **Answer questions about ORCA** with retrieval over the ORCA 6.1.1 manual and
+  cited sections (`rag/`, Streamlit chat in `app/chat.py`).
+- **Write an ORCA input from a request.** The model fills a small pydantic schema;
+  the input text is built and validated by the official ORCA Python Interface (OPI),
+  so the model never writes raw input syntax (`inputs/`).
+- **Act as an agent with tools** (`agent/`): search the manual, draft an input,
+  prepare a job folder from an xyz file in `structures/`, and run ORCA locally
+  after asking for approval.
 
-- Stage 0 — Setup: `████████████████████` 4/4
-- Stage 1 — RAG chat: `████████████████████` 7/7
-- Stage 2 — Structured input generation: `████████████████████` 6/6
-- Stage 3 — Single agent, command line: `█████░░░░░░░░░░░░░░░` 4/15
-- Stage 4 — The app (human in the loop): `░░░░░░░░░░░░░░░░░░░░` 0/8
-- Stage 5 — RAG techniques lab: `░░░░░░░░░░░░░░░░░░░░` 0/11
-- Stage 6 — Frameworks and multi-agent: `░░░░░░░░░░░░░░░░░░░░` 0/6
-- Stage 7 — Workflows and cluster: `░░░░░░░░░░░░░░░░░░░░` 0/4
-- Stage 8 — Fine-tuning: `░░░░░░░░░░░░░░░░░░░░` 0/5
-<!-- progress:end -->
+## Try it
 
-## Layout
-    orca-assistant/
-      ingest/     pdf → chunks → chromadb
-      rag/        retrieve + answer
-      inputs/     pydantic schema + template + validator
-      agent/      tools + agent loop
-      app/        streamlit chat
-      data/       raw/ (git-ignored), eval.jsonl, finetune.jsonl
-      tests/
+    streamlit run app/chat.py
+    python -m agent.loop "PBE0 def2-SVP optimisation of benzene.xyz, run it"
 
-## Stack
-Ollama (local LLM + embeddings) · chromadb · Streamlit · pydantic ·
-orca_analysis · dyson-orca-tools · mlx-lm (Mac) / peft + bitsandbytes (Colab)
+## How it is built
+
+    ingest/   manual PDF -> pages -> layout-aware chunks -> chromadb
+    rag/      retrieve, grounded answer, retrieval eval
+    inputs/   request -> pydantic schema -> OPI -> .inp
+    agent/    tools, and a tool-calling loop that yields events
+    app/      Streamlit chat
+    tests/    schema, tool and loop tests; request eval set
 
 
-## Stage 1 
+##  Results so far
 
 RAG eval result baseline shows, (k= chunck size in retrieve):
                k=1     k=3     k=5
@@ -45,3 +40,24 @@ keyword       0.80    0.80    0.80
 MISS 9 How to compute quasiresctricted orbitals?
 
 Question 9 is missed due to miss spelling. 
+
+## Approach
+
+This is a learning project, built in stages. Three rules:
+
+- Measure before changing: each technique is scored on a fixed eval set.
+- Hand-written first, framework second, then compare.
+- Anything the code can decide is taken away from the model.
+
+## Roadmap
+
+- Agent evals and a run log
+- Streamlit app with input review before running
+- RAG lab: hybrid search, reranking, example bank
+- The same agent in Pydantic AI and LangGraph, and as an MCP server
+- LoRA fine-tuning: base vs RAG vs tuned
+
+## Requirements
+
+Ollama with `qwen2.5:14b` and `nomic-embed-text`, ORCA 6.1.1 on PATH, `orca-pi`.
+The manual PDF is not distributed here; place it in `data/raw/` and run the ingest steps.

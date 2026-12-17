@@ -62,7 +62,7 @@ def run_orca(name: str, timeout_min: int = 30) -> str:
     except subprocess.TimeoutExpired:
         return f"TIMEOUT after {timeout_min} min. Partial output in {out}"
 
-    text = out.read_text()
+    text = out.read_text(errors="replace")
     ok = "****ORCA TERMINATED NORMALLY****" in text
     if ok:
         #Energy report
@@ -115,7 +115,8 @@ def make_tools(request:str) -> dict:
         if src:
             inp.molecule.xyzfile = shutil.copy(src, wd)
         path = wd / f"{name}.inp"
-        path.write_text(text := render(inp, working_dir=wd, strict=True))
+        text = render(inp, working_dir=wd, strict=True).rstrip() + "\n"
+        path.write_text(text)
         return f"Wrote {path}\nStructure: {summary}\n{text}"
 
 

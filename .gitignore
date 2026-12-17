@@ -23,3 +23,7 @@ projects/*/structures/*
 
 # private notes
 /docs/
+# private planning and editor settings
+projects/*/PLAN.md
+/tools/
+.vscode/
