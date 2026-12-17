@@ -1,6 +1,7 @@
 import ollama
 from agent.tools import make_tools
 import inspect, json
+from agent.events import ToolCall, NeedsApproval, ToolResult, Final
 
 SYSTEM = """ You are an ORCA assistant. Always answer in English.
 Structure files (for example water.xyz) are stored in the structures/ folder and are read by the tools.
@@ -48,12 +49,13 @@ def run_agent(question, model="qwen2.5:14b", max_steps=6):
         calls = calls or leaked_calls(msg.content or "")
 
         if not calls:
-            return msg.content
+            yield Final(msg.content)
+            return 
 
         for name, args in calls:
-            print(f"-> {name}({args})")
+            yield ToolCall(name, args)
 
-            if name in NEEDS_APPROVAL and input(f"Run {name}({args})? [y/N] ").lower() != "y":
+            if name in NEEDS_APPROVAL and not (yield NeedsApproval(name, args)):
                 result = "User declined to run this."  #skip execution
             else:
                 try:
@@ -62,13 +64,34 @@ def run_agent(question, model="qwen2.5:14b", max_steps=6):
                 except Exception as e:
                     result = f"Tool error: {e}"
 
-            print(f"<- {str(result)[:500]}")
+            yield ToolResult(name, str(result))
             messages.append({"role": "tool", "tool_name":name , "content": str(result)})
 
-    return "Stopped: step bugdget exhausted"
+    yield Final("Stopped: step budget exhausted")
+
+
+def cli(question):
+    agent = run_agent(question)
+    event = next(agent) 
+    while True:
+        reply = None
+        match event:
+
+            case ToolCall(name, args):
+                print(f"-> {name}({args})")
+
+            case NeedsApproval(name, args):
+                reply = input(f"Run {name}({args})? [y/N] ").lower() == "y"
+
+            case ToolResult(_, text):
+                print(f"<- {text[:500]}")
+
+            case Final(text):
+                print(text)
+                break
+        event = agent.send(reply) # answer or None , get next event
 
 
 if __name__ == "__main__":
     import sys
-
-    print(run_agent(" ".join(sys.argv[1:])))
+    cli(" ".join(sys.argv[1:]))
