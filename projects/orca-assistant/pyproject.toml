@@ -5,7 +5,7 @@ requires-python = ">=3.10"
 dependencies = [
     "pymupdf", "pypdf", "tiktoken",
     "chromadb", "ollama",
-    "streamlit", "pydantic", "jinja2",
+    "streamlit", "pydantic", "orca-pi",
 ]
 
 [project.optional-dependencies]
