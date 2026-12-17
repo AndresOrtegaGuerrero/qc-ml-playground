@@ -5,14 +5,21 @@ venv/
 .env
 *.egg-info/
 .ipynb_checkpoints/
+
 # data and model artefacts
 projects/*/data/raw/
+projects/*/data/pages.jsonl
+projects/*/data/chunks.jsonl
 projects/*/chroma_db/
 projects/*/models/
+projects/*/runs/
 *.gbw
 *.tmp
 .DS_Store
 
+# xyz inbox: keep only the example
+projects/*/structures/*
+!projects/*/structures/benzene.xyz
 
-projects/*/data/pages.jsonl
-projects/*/data/chunks.jsonl
+# private notes
+/docs/

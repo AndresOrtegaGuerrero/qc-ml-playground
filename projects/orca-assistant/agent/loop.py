@@ -1,0 +1,74 @@
+import ollama
+from agent.tools import make_tools
+import inspect, json
+
+SYSTEM = """ You are an ORCA assistant. Always answer in English.
+Structure files (for example water.xyz) are stored in the structures/ folder and are read by the tools.
+A request that names a file has a geometry: never ask the user for coordinates, call the tool and let it check the file.
+Tools, one call at a time:
+- search_manual: questions about keywords and options.
+- draft_input: the user wants to see or get an input, nothing is run.
+- prepare_job, then run_orca: the user wants a calculation to run.
+If a tool returns an error, tell the user what it says.
+"""
+
+NEEDS_APPROVAL = {"run_orca"}
+
+def leaked_calls(text):
+    """Tool calls the model wrote as text instead of structured calls."""
+    calls = []
+    for line in text.splitlines():
+        try:
+            d = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(d, dict) and {"name", "arguments"} <= d.keys():
+            calls.append((d["name"], d["arguments"]))
+    return calls
+
+
+def call_tool(fn, args):
+    known = inspect.signature(fn).parameters
+    return fn(**{k: v for k, v in args.items() if k in known})
+
+
+def run_agent(question, model="qwen2.5:14b", max_steps=6):
+
+    tools_funcs = make_tools(question)
+    messages = [
+        {"role": "system", "content": SYSTEM}, 
+        {"role": "user", "content": question}
+    ]
+
+    for _ in range(max_steps):
+        msg = ollama.chat(model, messages=messages, tools=list(tools_funcs.values()), options={"temperature": 0.1}).message
+        messages.append(msg)
+
+        calls = [(c.function.name, c.function.arguments) for c in msg.tool_calls or []]
+        calls = calls or leaked_calls(msg.content or "")
+
+        if not calls:
+            return msg.content
+
+        for name, args in calls:
+            print(f"-> {name}({args})")
+
+            if name in NEEDS_APPROVAL and input(f"Run {name}({args})? [y/N] ").lower() != "y":
+                result = "User declined to run this."  #skip execution
+            else:
+                try:
+                    result = call_tool(tools_funcs[name], args)
+
+                except Exception as e:
+                    result = f"Tool error: {e}"
+
+            print(f"<- {str(result)[:500]}")
+            messages.append({"role": "tool", "tool_name":name , "content": str(result)})
+
+    return "Stopped: step bugdget exhausted"
+
+
+if __name__ == "__main__":
+    import sys
+
+    print(run_agent(" ".join(sys.argv[1:])))
