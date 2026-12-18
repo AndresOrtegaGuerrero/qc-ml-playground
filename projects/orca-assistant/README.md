@@ -14,6 +14,7 @@ Everything runs on your machine (Ollama), no API keys.
 - **Act as an agent with tools** (`agent/`): search the manual, draft an input,
   prepare a job folder from an xyz file in `structures/`, and run ORCA locally
   after asking for approval.
+  every run is logged as JSONL with timings
 
 ## Try it
 

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 class ToolCall:
     name: str
     args: dict
+    leaked: bool = False
 
 @dataclass
 class NeedsApproval:
