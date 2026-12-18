@@ -1,6 +1,7 @@
 import ollama
 from agent.tools import make_tools
 import inspect, json
+from agent.runlog import logged
 from agent.events import ToolCall, NeedsApproval, ToolResult, Final
 
 SYSTEM = """ You are an ORCA assistant. Always answer in English.
@@ -12,6 +13,7 @@ Tools, one call at a time:
 - prepare_job, then run_orca: the user wants a calculation to run.
 If a tool returns an error, tell the user what it says.
 """
+MODEL = "qwen2.5:14b"
 
 NEEDS_APPROVAL = {"run_orca"}
 
@@ -33,7 +35,7 @@ def call_tool(fn, args):
     return fn(**{k: v for k, v in args.items() if k in known})
 
 
-def run_agent(question, model="qwen2.5:14b", max_steps=6):
+def run_agent(question, model=MODEL, max_steps=6):
 
     tools_funcs = make_tools(question)
     messages = [
@@ -52,8 +54,10 @@ def run_agent(question, model="qwen2.5:14b", max_steps=6):
             yield Final(msg.content)
             return 
 
+        leaked = not msg.tool_calls
+
         for name, args in calls:
-            yield ToolCall(name, args)
+            yield ToolCall(name, args, leaked=leaked)
 
             if name in NEEDS_APPROVAL and not (yield NeedsApproval(name, args)):
                 result = "User declined to run this."  #skip execution
@@ -70,8 +74,8 @@ def run_agent(question, model="qwen2.5:14b", max_steps=6):
     yield Final("Stopped: step budget exhausted")
 
 
-def cli(question):
-    agent = run_agent(question)
+def cli(question, model=MODEL):
+    agent = logged(run_agent(question, model), question=question, model=model)
     event = next(agent) 
     while True:
         reply = None
