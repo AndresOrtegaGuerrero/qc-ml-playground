@@ -48,12 +48,12 @@ def find_structure(name:str) -> Path:
 
 
 def run_orca(name: str, timeout_min: int = 30) -> str:
-    """Run ORCA locally on an input created by write_input. name: the job name used"""
+    """Run ORCA locally on an input created by prepare_job. name: the job name used"""
     wd = job_dir(name)
     out = wd/f"{name}.out"
 
     if not (wd/ f"{name}.inp").exists():
-        return f"No input found for '{name}'. Call write_input first"
+        return f"No input found for '{name}'. Call prepare_job first"
     
     try:
         with out.open("w") as f:
@@ -87,7 +87,7 @@ def sanitise_name(name: str) -> str:
     return name
 
 def make_tools(request:str) -> dict:
-    """Tools for one user request; write_input is bound to the user's own words."""
+    """Tools for one user request; prepare_job is bound to the user's own words."""
 
     cache = {}
 

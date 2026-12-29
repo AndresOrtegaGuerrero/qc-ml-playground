@@ -2,7 +2,7 @@ import ollama
 from agent.tools import make_tools
 import inspect, json
 from agent.runlog import logged
-from agent.events import ToolCall, NeedsApproval, ToolResult, Final
+from agent.events import ToolCall, NeedsApproval, ToolResult, Final, ModelTurn
 
 SYSTEM = """ You are an ORCA assistant. Always answer in English.
 Structure files (for example water.xyz) are stored in the structures/ folder and are read by the tools.
@@ -13,9 +13,24 @@ Tools, one call at a time:
 - prepare_job, then run_orca: the user wants a calculation to run.
 If a tool returns an error, tell the user what it says.
 """
+
+REPEATED = ("You already made this exact call, so it was not run again. "
+            "Answer the user now, in plain text and without tool calls: "
+            "say what the result below means and what you need from them.\n"
+            "Result: ")
+
+RETRY = ("Your last reply was lost: it was empty, or its tool call was not valid JSON. "
+         "Write it again. Use only the arguments that the tool declares; "
+         'for a tool without arguments write "arguments": {}.')
+
+DECLINED = ("The user declined this and it was not run. "
+            "Say what is ready and ask the user what to change.")
+
 MODEL = "qwen2.5:14b"
 
 NEEDS_APPROVAL = {"run_orca"}
+
+OPTIONS = {"temperature": 0.1, "num_predict": 1024} 
 
 def leaked_calls(text):
     """Tool calls the model wrote as text instead of structured calls."""
@@ -43,12 +58,22 @@ def run_agent(question, model=MODEL, max_steps=6):
         {"role": "user", "content": question}
     ]
 
+    answer_only, seen = False, {}
     for _ in range(max_steps):
-        msg = ollama.chat(model, messages=messages, tools=list(tools_funcs.values()), options={"temperature": 0.1}).message
+        tools = [] if answer_only else list(tools_funcs.values())     # after a refusal it can only answer
+        reply = ollama.chat(model, messages=messages, tools=tools, options=OPTIONS)
+        msg = reply.message
         messages.append(msg)
 
         calls = [(c.function.name, c.function.arguments) for c in msg.tool_calls or []]
-        calls = calls or leaked_calls(msg.content or "")
+        if not answer_only:
+            calls = calls or leaked_calls(msg.content or "")
+
+        yield ModelTurn(msg.content or "", len(calls), reply.prompt_eval_count, reply.eval_count, reply.done_reason)
+
+        if not calls and not (msg.content or "").strip():
+            messages[-1] = {"role": "user", "content": RETRY}     # replaces the empty reply
+            continue
 
         if not calls:
             yield Final(msg.content)
@@ -56,11 +81,18 @@ def run_agent(question, model=MODEL, max_steps=6):
 
         leaked = not msg.tool_calls
 
+        calls = calls[:1]                                 # one action, then let the model read the result
+        name, args = calls[0]
+        messages[-1] = {"role": "assistant", "content": "",   # the history must show only what ran
+                        "tool_calls": [{"function": {"name": name, "arguments": args}}]}
+        
         for name, args in calls:
             yield ToolCall(name, args, leaked=leaked)
-
-            if name in NEEDS_APPROVAL and not (yield NeedsApproval(name, args)):
-                result = "User declined to run this."  #skip execution
+            call = (name, json.dumps(args, sort_keys=True))
+            if call in seen:
+                answer_only, result = True, REPEATED + seen[call]
+            elif name in NEEDS_APPROVAL and not (yield NeedsApproval(name, args)):
+                answer_only, result = True, DECLINED
             else:
                 try:
                     result = call_tool(tools_funcs[name], args)
@@ -68,6 +100,7 @@ def run_agent(question, model=MODEL, max_steps=6):
                 except Exception as e:
                     result = f"Tool error: {e}"
 
+            seen[call] = str(result)
             yield ToolResult(name, str(result))
             messages.append({"role": "tool", "tool_name":name , "content": str(result)})
 

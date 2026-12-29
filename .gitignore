@@ -10,6 +10,7 @@ venv/
 projects/*/data/raw/
 projects/*/data/pages.jsonl
 projects/*/data/chunks.jsonl
+projects/*/data/agent_evals/
 projects/*/chroma_db/
 projects/*/models/
 projects/*/runs/
@@ -20,6 +21,7 @@ projects/*/runs/
 # xyz inbox: keep only the example
 projects/*/structures/*
 !projects/*/structures/benzene.xyz
+projects/*/data/agent_runs/
 
 # private notes
 /docs/

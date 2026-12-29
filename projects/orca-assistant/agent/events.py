@@ -19,3 +19,11 @@ class ToolResult:
 @dataclass
 class Final:
     text: str
+
+@dataclass
+class ModelTurn:
+    text: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    finish_reason: str
