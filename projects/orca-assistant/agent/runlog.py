@@ -7,6 +7,10 @@ from agent.events import NeedsApproval
 
 
 RUNS = Path(__file__).parents[1]/"data"/"agent_runs"
+def read_jsonl(path):
+    """One dict per line of a JSONL file."""
+    return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+
 
 def logged(agent, folder= RUNS, **meta):
     """Pass the agent's events thorugh unchange and write one JSON line per event"""
