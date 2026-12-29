@@ -66,8 +66,9 @@ def run_agent(question, model=MODEL, max_steps=6):
         messages.append(msg)
 
         calls = [(c.function.name, c.function.arguments) for c in msg.tool_calls or []]
-        if not answer_only:
-            calls = calls or leaked_calls(msg.content or "")
+        
+        in_text = [] if answer_only else leaked_calls(msg.content or "")
+        calls = in_text + calls                           # the text comes before the structured calls
 
         yield ModelTurn(msg.content or "", len(calls), reply.prompt_eval_count, reply.eval_count, reply.done_reason)
 
@@ -79,7 +80,7 @@ def run_agent(question, model=MODEL, max_steps=6):
             yield Final(msg.content)
             return 
 
-        leaked = not msg.tool_calls
+        leaked = bool(in_text)
 
         calls = calls[:1]                                 # one action, then let the model read the result
         name, args = calls[0]
