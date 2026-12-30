@@ -83,5 +83,5 @@ This is a learning project, built in stages. Three rules:
 
 ## Requirements
 
-Ollama with `qwen2.5:14b` and `nomic-embed-text`, ORCA 6.1.1 on PATH, `orca-pi`.
+Ollama with `qwen2.5:14b` and `nomic-embed-text`, ORCA 7.0.0 on PATH, `orca-pi`.
 The manual PDF is not distributed here; place it in `data/raw/` and run the ingest steps.
