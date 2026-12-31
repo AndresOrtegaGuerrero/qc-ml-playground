@@ -3,6 +3,7 @@ from agent.tools import make_tools
 import inspect, json
 from agent.runlog import logged
 from agent.events import ToolCall, NeedsApproval, ToolResult, Final, ModelTurn
+from agent.results import ToolOutput, ToolRetry, as_output
 
 SYSTEM = """ You are an ORCA assistant. Always answer in English.
 Structure files (for example water.xyz) are stored in the structures/ folder and are read by the tools.
@@ -45,9 +46,25 @@ def leaked_calls(text):
     return calls
 
 
-def call_tool(fn, args):
-    known = inspect.signature(fn).parameters
-    return fn(**{k: v for k, v in args.items() if k in known})
+def run_tool(tools, name, args) -> ToolOutput:
+    """Run one tool call and say how it ended. A wrong return type is our bug, so it raises."""
+    if name not in tools:
+        return ToolOutput("retry", f"Tool error: no tool {name!r}. Available: {', '.join(tools)}")
+
+    signature = inspect.signature(tools[name])
+    try:
+        args = {k: v for k, v in args.items() if k in signature.parameters}
+        signature.bind(**args)                            # missing arguments show up here, before running
+    except (TypeError, AttributeError) as e:
+        return ToolOutput("retry", f"Tool error: {e}")
+
+    try:
+        value = tools[name](**args)
+    except ToolRetry as e:
+        return ToolOutput("retry", f"Tool error: {e}")
+    except Exception as e:
+        return ToolOutput("failed", f"Tool error: {e}")
+    return as_output(value)  
 
 
 def run_agent(question, model=MODEL, max_steps=6):
@@ -91,19 +108,15 @@ def run_agent(question, model=MODEL, max_steps=6):
             yield ToolCall(name, args, leaked=leaked)
             call = (name, json.dumps(args, sort_keys=True))
             if call in seen:
-                answer_only, result = True, REPEATED + seen[call]
+                answer_only, result = True, ToolOutput("repeated", REPEATED + seen[call])
             elif name in NEEDS_APPROVAL and not (yield NeedsApproval(name, args)):
-                answer_only, result = True, DECLINED
+                answer_only, result = True, ToolOutput("declined", DECLINED)
             else:
-                try:
-                    result = call_tool(tools_funcs[name], args)
+                result = run_tool(tools_funcs, name, args)
 
-                except Exception as e:
-                    result = f"Tool error: {e}"
-
-            seen[call] = str(result)
-            yield ToolResult(name, str(result))
-            messages.append({"role": "tool", "tool_name":name , "content": str(result)})
+            seen[call] = result.summary
+            yield ToolResult(name, result.summary, result.status, result.paths)
+            messages.append({"role": "tool", "tool_name": name, "content": result.summary})
 
     yield Final("Stopped: step budget exhausted")
 
