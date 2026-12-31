@@ -1,11 +1,11 @@
 [project]
 name = "orca-assistant"
 version = "0.1.0"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "pymupdf", "pypdf", "tiktoken",
     "chromadb", "ollama",
-    "streamlit", "pydantic", "orca-pi",
+    "streamlit", "pydantic", "orca-pi>=3", "pymatgen"
 ]
 
 [project.optional-dependencies]

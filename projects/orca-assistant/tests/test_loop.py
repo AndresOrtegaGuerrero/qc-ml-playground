@@ -3,6 +3,7 @@ from types import SimpleNamespace as NS
 from agent import loop
 from agent.events import ModelTurn, ToolCall, NeedsApproval, Final
 from agent.runlog import logged
+from agent.results import ToolOutput
 
 def test_declined_run(monkeypatch, tmp_path):
     call = NS(function=NS(name="run_orca", arguments={"name": "water"}))
@@ -102,3 +103,28 @@ def test_call_in_text_comes_first(monkeypatch):
     events = list(loop.run_agent("run x"))
     assert events[0].calls == 2
     assert [(e.name, e.leaked) for e in events if isinstance(e, ToolCall)] == [("prepare_job", True)]
+
+def test_failure_withdraws_the_acting_tools(monkeypatch):
+    first, again = (NS(function=NS(name="run_orca", arguments={"name": n})) for n in ("x", "x2"))
+    replies = iter([NS(tool_calls=[first], content=""), NS(tool_calls=[again], content=""),
+                    NS(tool_calls=None, content="The SCF did not converge.")])
+    usage = {"prompt_eval_count": 100, "eval_count": 20, "done_reason": "stop"}
+    offered, ran = [], []
+    def chat(model, tools, **kwargs):
+        offered.append([f.__name__ for f in tools])
+        return NS(message=next(replies), **usage)
+    def run_orca(name):
+        ran.append(name)
+        return ToolOutput("failed", "SCF did not converge")
+    def search_manual(query): return "text"
+    monkeypatch.setattr(loop.ollama, "chat", chat)
+    monkeypatch.setattr(loop, "make_tools", lambda q: {"search_manual": search_manual, "run_orca": run_orca})
+
+    agent, events, reply = loop.run_agent("run x"), [], None
+    while not events or not isinstance(events[-1], Final):
+        events.append(agent.send(reply))
+        reply = True if isinstance(events[-1], NeedsApproval) else None
+
+    assert ran == ["x"]                                                 # the second name is not run
+    assert sum(isinstance(e, NeedsApproval) for e in events) == 1       # and the user is not asked again
+    assert offered == [["search_manual", "run_orca"], ["search_manual"], ["search_manual"]]

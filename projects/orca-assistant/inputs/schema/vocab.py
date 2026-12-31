@@ -13,7 +13,7 @@ Scalar = str | int | float | bool
 
 # ---- OPI is the catalogue: tables and Literals built from the installed OPI ----
 BLOCKS = {n[5:].lower(): getattr(opi_blocks, n)
-          for n in dir(opi_blocks) if n.startswith("Block") and n != "Block"}
+          for n in dir(opi_blocks) if n.startswith("Block") and n not in ("Block", "BlockABC")}
 BlockName = Literal[tuple(sorted(BLOCKS))]
 
 # setting-level: a key that belongs to a header/resources field

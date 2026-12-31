@@ -1,87 +1,98 @@
 # ORCA assistant
 
-A local assistant for the ORCA quantum chemistry package: it answers questions
-from the manual, writes input files from a plain-language request, and runs them.
-Everything runs on your machine (Ollama), no API keys.
+A local assistant for the [ORCA](https://www.faccts.de/orca/) quantum chemistry package.
+Ask for a calculation in plain language: it writes the input, runs ORCA after you approve,
+and tells you whether the result can be trusted. Everything runs on your machine with
+[Ollama](https://ollama.com), without API keys.
 
-## What it can do today
+## Example
 
-- **Answer questions about ORCA** with retrieval over the ORCA 6.1.1 manual and
-  cited sections (`rag/`, Streamlit chat in `app/chat.py`).
-- **Write an ORCA input from a request.** The model fills a small pydantic schema;
-  the input text is built and validated by the official ORCA Python Interface (OPI),
-  so the model never writes raw input syntax (`inputs/`).
-- **Act as an agent with tools** (`agent/`): search the manual, draft an input,
-  prepare a job folder from an xyz file in `structures/`, and run ORCA locally
-  after asking for approval.
-- **Log and measure the agent**: every run is a JSONL transcript; a small eval repeats
-  fixed tasks and grades the files on disk, the tool calls and the answer.
+```
+$ python -m agent.loop "PBE0 def2-SVP optimisation of benzene.xyz, run it"
 
-## Try it
+-> prepare_job({'name': 'benzene_opt'})
+<- Wrote runs/benzene_opt/benzene_opt.inp
+Structure: H6 C6, 12 atoms
+! pbe0 def2-svp opt rks
+...
+Run run_orca({'name': 'benzene_opt'})? [y/N] y
+<- OK. Final energy: -231.802406619699 a.u
+The optimization of benzene using the PBE0 functional and def2-SVP basis set has been completed.
+```
 
-    streamlit run app/chat.py
-    python -m agent.loop "PBE0 def2-SVP optimisation of benzene.xyz, run it"
-    python tests/run_agent.py --trials 3
+## Features
 
-## How it is built
+- **Questions about ORCA**, answered from the manual with the sections cited.
+- **Inputs from plain language.** The model fills a validated schema and the ORCA Python
+  Interface (OPI) writes the file, so the model never writes raw ORCA syntax.
+- **An agent that runs calculations.** It checks the structure file, prepares the job folder
+  and asks before running ORCA.
+- **Honest results.** A run counts as good only if ORCA finished and converged. After a
+  failure the agent reports the cause and does not start another calculation.
+- **A log of every run**, one JSON line per step.
 
-    ingest/   manual PDF -> pages -> layout-aware chunks -> chromadb
-    rag/      retrieve, grounded answer, retrieval eval
-    inputs/   request -> pydantic schema -> OPI -> .inp
-    agent/    tools, and a tool-calling loop that yields events
-    app/      Streamlit chat
-    tests/    schema, tool and loop tests; request eval set
+## Installation
 
+You need Python 3.11 or newer, [Ollama](https://ollama.com), and ORCA 7.0.0 with `orca` on your PATH.
 
-##  Results so far
+```bash
+git clone https://github.com/AndresOrtegaGuerrero/qc-ml-playground.git
+cd qc-ml-playground/projects/orca-assistant
+pip install -e ".[dev]"
+ollama pull qwen2.5:14b
+ollama pull nomic-embed-text
+```
 
-RAG eval result baseline shows, (k= chunck size in retrieve):
-               k=1     k=3     k=5
-page          0.95    0.95    0.95
-section       0.60    0.60    0.60
-keyword       0.80    0.80    0.80
-MISS 9 How to compute quasiresctricted orbitals?
+The assistant looks things up in the ORCA manual, which is not included here. Download the
+PDF, save it as `data/raw/orca_6_1_1_manual.pdf`, and build the index once:
 
-Question 9 is missed due to miss spelling. 
+```bash
+python -m ingest.toc
+python -m ingest.extract
+python -m ingest.chunk
+python -m ingest.index
+```
 
-### Agent eval
+## Usage
 
-Four tasks, 3 trials each, `qwen2.5:14b`:
+Run the commands from `projects/orca-assistant`. Structure files go in `structures/`
+(`benzene.xyz` is included), and each job gets its own folder in `runs/`.
 
-| Task | First version | Now | What fixed it |
-|---|---|---|---|
-| Run a calculation | 3/3 | 3/3 | |
-| User declines the run | 1/3 | 3/3 | no tools after a refusal |
-| Structure file missing | 0/3 | 3/3 | one call per turn, no identical repeats |
-| Only show the input | 0/3 | 3/3 | ask again when a reply is lost |
+```bash
+# ask about ORCA
+streamlit run app/chat.py
 
-The model is the same in both columns: only the loop around it changed.
-Three trials per task is a small sample, so rare failures can still exist.
+# write an input
+python -m agent.loop "Show me the input for a PBE0 def2-SVP single point of benzene.xyz"
 
-The same loop with a reasoning model (the ORCA input is still written by `qwen2.5:14b`):
+# run a calculation
+python -m agent.loop "PBE0 def2-SVP optimisation of benzene.xyz, run it"
+```
 
-| Agent model | Passed | Time for the 12 trials | Tokens per trial |
-|---|---|---|---|
-| `qwen2.5:14b` | 12/12 | 10 min | about 250 |
-| `qwen3:14b` | 12/12 | 27 min | about 900 |
+## Project structure
 
-## Approach
+```
+app/      Streamlit chat
+agent/    tools and the tool-calling loop
+inputs/   plain language -> schema -> ORCA input
+rag/      search in the manual and answers with sources
+ingest/   manual PDF -> searchable index
+tests/    unit tests and agent evaluation
+```
 
-This is a learning project, built in stages. Three rules:
+## Tests
 
-- Measure before changing: each technique is scored on a fixed eval set.
-- Hand-written first, framework second, then compare.
-- Anything the code can decide is taken away from the model.
+```bash
+python -m pytest tests          # unit tests, no ORCA or model needed
+python tests/run_agent.py       # full agent evaluation, about 15 minutes
+```
 
-## Roadmap
+The evaluation repeats six tasks three times each, including a refused run, a missing
+structure file and two recorded ORCA failures. All pass with `qwen2.5:14b`.
 
-- Typed tool results, input check and output parsing
-- Streamlit app with input review before running
-- RAG lab: hybrid search, reranking, example bank
-- The same agent in Pydantic AI and LangGraph, and as an MCP server
-- LoRA fine-tuning: base vs RAG vs tuned
+## Limitations
 
-## Requirements
-
-Ollama with `qwen2.5:14b` and `nomic-embed-text`, ORCA 6.1.1 on PATH, `orca-pi`.
-The manual PDF is not distributed here; place it in `data/raw/` and run the ingest steps.
+- ORCA runs only on the local machine.
+- The agent cannot change an input after a failed run; you need to make a new request.
+- The manual index was built with ORCA 6.1.1, while calculations use ORCA 7.0.0.
+- The evaluation is small, so check the inputs and results before using them in research.

@@ -22,7 +22,7 @@ def walk(reader, items, depth=0, path=()):
 def main(pdf):
     reader = PdfReader(pdf)
     toc = list(walk(reader, reader.outline))
-    Path("data/raw/toc.json").write_text(json.dumps(toc, indent=1))
+    Path("data/toc.json").write_text(json.dumps(toc, indent=1))     
     print(f"{len(toc)} sections, {len(reader.pages)} pages")
 
 if __name__ == "__main__":

@@ -10,9 +10,12 @@ from agent.events import NeedsApproval
 from agent.loop import run_agent
 from agent.runlog import logged, read_jsonl
 
+ORCA = tools.ORCA
+
 def run_trial(task, model, sandbox):
     """One attempt in a clean folder; returns the log records."""
     tools.RUNS, tools.STRUCTURES = sandbox / "runs", sandbox / "structures"
+    tools.ORCA = str(Path(task["orca"]).resolve()) if "orca" in task else ORCA
     tools.STRUCTURES.mkdir(parents=True)
     for name in task["structures"]:
         shutil.copy(Path("structures") / name, tools.STRUCTURES)

@@ -5,7 +5,9 @@ from inputs.generate import generate
 from inputs.adapter import render
 import re
 import subprocess
-import os, shutil
+import shutil
+from agent.results import ToolOutput, ToolRetry
+from opi.output.core import Output
 from pymatgen.io.xyz import XYZ 
 
 RUNS = Path("runs")
@@ -46,32 +48,35 @@ def find_structure(name:str) -> Path:
     raise FileNotFoundError(f"Structure '{name}' is not in {STRUCTURES} "
                             "Ask the user which file to use, or to add it.")
 
+def tail(text, lines=20, width=200):
+    return "\n".join(line[:width] for line in text.splitlines()[-lines:])
 
-def run_orca(name: str, timeout_min: int = 30) -> str:
+def run_orca(name: str, timeout_min: int = 30) -> ToolOutput:
     """Run ORCA locally on an input created by prepare_job. name: the job name used"""
     wd = job_dir(name)
-    out = wd/f"{name}.out"
+    out = wd / f"{name}.out"
 
-    if not (wd/ f"{name}.inp").exists():
-        return f"No input found for '{name}'. Call prepare_job first"
-    
+    if not (wd / f"{name}.inp").exists():
+        raise ToolRetry(f"No input found for '{name}'. Call prepare_job first")
+
     try:
         with out.open("w") as f:
-            subprocess.run([ORCA, f"{name}.inp"], cwd=wd, stdout=f , stderr=subprocess.STDOUT, timeout=timeout_min*60)
-
+            subprocess.run([ORCA, f"{name}.inp"], cwd=wd, stdout=f, stderr=subprocess.STDOUT, timeout=timeout_min*60)
     except subprocess.TimeoutExpired:
-        return f"TIMEOUT after {timeout_min} min. Partial output in {out}"
+        return ToolOutput("failed", f"TIMEOUT after {timeout_min} min. Partial output in {out}", [str(out)])
 
     text = out.read_text(errors="replace")
-    ok = "****ORCA TERMINATED NORMALLY****" in text
-    if ok:
-        #Energy report
-        matches = re.findall(r"FINAL SINGLE POINT ENERGY\s+([-+]?\d+\.\d+)", text)
-        energy = float(matches[-1]) if matches else None
-        return f"OK. Final energy: {energy} a.u"
+    out.write_text(text)                      # OPI crashes on bytes that are not UTF-8
+    result = Output(name, working_dir=wd, version_check=False)
+    finished, problem = result.terminated_normally(), result.error_message()
 
-    tail = "\n".join(text.splitlines()[-20:])
-    return f"Calculation FAILED. Full output: {out}\nLast lines:\n{tail}"
+    if finished and not problem:
+        return ToolOutput("ok", f"OK. Final energy: {result.get_final_energy()} a.u", [str(out)])
+
+    summary = f"Calculation FAILED: {problem or 'ORCA stopped without a known error'}. There is no valid result.\nFull output: {out}"
+    if not problem:
+        summary += f"\nLast lines:\n{tail(text)}"
+    return ToolOutput("failed", summary, [str(out)])
 
 def job_dir(name:str) -> Path:
     name = sanitise_name(name)
@@ -79,10 +84,10 @@ def job_dir(name:str) -> Path:
 
 def sanitise_name(name: str) -> str:
     if not isinstance(name, str):
-        raise ValueError("Name must be a string")
+        raise ToolRetry("Name must be a string")
 
     if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
-        raise ValueError("Invalid name")
+        raise ToolRetry("Invalid name: use only letters, digits, _ and -")
 
     return name
 
