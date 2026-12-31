@@ -30,7 +30,7 @@ DECLINED = ("The user declined this and it was not run. "
 MODEL = "qwen2.5:14b"
 
 NEEDS_APPROVAL = {"run_orca"}
-
+ACTS = {"prepare_job", "run_orca"} 
 OPTIONS = {"temperature": 0.1, "num_predict": 1024} 
 
 def leaked_calls(text):
@@ -75,16 +75,16 @@ def run_agent(question, model=MODEL, max_steps=6):
         {"role": "user", "content": question}
     ]
 
-    answer_only, seen = False, {}
+    allowed, seen = dict(tools_funcs), {}
     for _ in range(max_steps):
-        tools = [] if answer_only else list(tools_funcs.values())     # after a refusal it can only answer
-        reply = ollama.chat(model, messages=messages, tools=tools, options=OPTIONS)
+        
+        reply = ollama.chat(model, messages=messages, tools=list(allowed.values()), options=OPTIONS)
         msg = reply.message
         messages.append(msg)
 
         calls = [(c.function.name, c.function.arguments) for c in msg.tool_calls or []]
         
-        in_text = [] if answer_only else leaked_calls(msg.content or "")
+        in_text = leaked_calls(msg.content or "") if allowed else []
         calls = in_text + calls                           # the text comes before the structured calls
 
         yield ModelTurn(msg.content or "", len(calls), reply.prompt_eval_count, reply.eval_count, reply.done_reason)
@@ -108,11 +108,16 @@ def run_agent(question, model=MODEL, max_steps=6):
             yield ToolCall(name, args, leaked=leaked)
             call = (name, json.dumps(args, sort_keys=True))
             if call in seen:
-                answer_only, result = True, ToolOutput("repeated", REPEATED + seen[call])
-            elif name in NEEDS_APPROVAL and not (yield NeedsApproval(name, args)):
-                answer_only, result = True, ToolOutput("declined", DECLINED)
+                result = ToolOutput("repeated", REPEATED + seen[call])
+            elif name in NEEDS_APPROVAL & allowed.keys() and not (yield NeedsApproval(name, args)):
+                result = ToolOutput("declined", DECLINED)
             else:
-                result = run_tool(tools_funcs, name, args)
+                result = run_tool(allowed, name, args)
+
+            if result.status in ("declined", "repeated"):
+                allowed = {}                                      # it can only answer
+            elif result.status == "failed":
+                allowed = {n: f for n, f in allowed.items() if n not in ACTS}
 
             seen[call] = result.summary
             yield ToolResult(name, result.summary, result.status, result.paths)

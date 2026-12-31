@@ -71,12 +71,10 @@ def run_orca(name: str, timeout_min: int = 30) -> ToolOutput:
     finished, problem = result.terminated_normally(), result.error_message()
 
     if finished and not problem:
-        matches = re.findall(r"FINAL SINGLE POINT ENERGY\s+([-+]?\d+\.\d+)", text)
-        energy = float(matches[-1]) if matches else None
-        return ToolOutput("ok", f"OK. Final energy: {energy} a.u", [str(out)])
+        return ToolOutput("ok", f"OK. Final energy: {result.get_final_energy()} a.u", [str(out)])
 
     summary = f"Calculation FAILED: {problem or 'ORCA stopped without a known error'}. There is no valid result.\nFull output: {out}"
-    if not finished:
+    if not problem:
         summary += f"\nLast lines:\n{tail(text)}"
     return ToolOutput("failed", summary, [str(out)])
 
